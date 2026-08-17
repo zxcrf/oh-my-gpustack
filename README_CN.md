@@ -1,7 +1,8 @@
 <h1 align="center">oh-my-gpustack</h1>
 
 <p align="center">
-  为 <a href="https://github.com/gpustack/gpustack">GPUStack</a> v2 准备的环境预检与部署配方。
+  <a href="https://github.com/gpustack/gpustack">GPUStack</a> v2 的环境预检工具——
+  把 GPUStack 自己要到很晚才会报错的环境问题提前找出来。
 </p>
 
 <p align="center">
@@ -14,7 +15,7 @@ GPUStack 本身一条 `docker run` 就能装好。难的是它脚下的地基：
 CUDA 版本、容器工具包装了却没注册到 docker daemon、5432 端口早被本机的 Postgres 占了、
 worker 一直连不上而原因只是这台机器跑的是 Docker Desktop。
 
-`oh-my-gpustack` 就是这一层的体检工具，外加一个记录"什么硬件上什么配置真的跑通了"的地方。
+`oh-my-gpustack` 就是这一层的体检工具。
 
 ```console
 $ omg doctor --role worker
@@ -70,23 +71,28 @@ omg doctor --role worker   # 仅限 Linux，需要真驱动 + 真容器工具包
 这一点搞错是最容易浪费一下午的地方：Mac 或 Docker Desktop 主机完全可以跑 GPUStack
 **server**，但根本不能作 worker。
 
-## 配方（Recipes）
+## 示例配置（实验性）
 
-配方就是一份"有人真的跑过"的部署配置，写下来让下一个人不用重新试。
+仓库里次要的、且坦白说并不完整的一部分。`recipes/` 用一种很小的 YAML 格式存放部署配置，
+`render` 会按 GPUStack UI 表单字段的顺序打印出来，你照着抄就行，不用自己翻译。
 
 ```console
 $ omg recipe list
 $ omg recipe render nvidia/qwen3-8b-single-rtx4090
 ```
 
-`render` 会按 GPUStack UI 里表单字段的顺序把值打印出来，你照着抄就行，不用自己翻译。
+**`unverified` 这个状态请按字面理解。** 这里每一份配置都是根据模型大小、显存容量和推理
+后端的文档行为推算出来的，**一份都没有真的跑过**。它们能帮你省掉一些算术，但不是实测
+数据，也完全可能是错的。
 
-**目前仓库里所有配方都标着 `unverified`。** 它们是根据模型大小、显存容量和推理后端的
-文档行为推算出来的合理起点，不是实测结果。只有当有人真的跑过并填上实际数字，状态才会
-变成 `verified`。这个区分是配方体系的意义所在，请不要把它模糊掉。
+最初的设想是攒一个"有人真的跑过并记录下来"的配置库。那需要维护者没有的硬件，所以配方只有
+在贡献者真的跑过并报回实际数字时才会变成 `verified`——CI 会拒绝没有数据却声称已验证的提交。
+这个库最终能不能成型是个开放问题，[ROADMAP.md](ROADMAP.md) 里对成功概率写得很直白。
 
-字段规范见 [docs/recipe-format.md](docs/recipe-format.md)，提交方式见
-[CONTRIBUTING.md](CONTRIBUTING.md)。
+如果你手上有 GPU、能腾出 45 分钟，
+[验证类 issue](https://github.com/zxcrf/oh-my-gpustack/issues?q=is%3Aissue+is%3Aopen+label%3Averification)
+里写明了要跑哪些命令、要贴回什么。字段规范见
+[docs/recipe-format.md](docs/recipe-format.md)，提交方式见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 命令
 
@@ -103,6 +109,9 @@ omg recipe list | show <id> | render <id>
 这是 GPUStack 的配套工具，不是它的分支，也不是对它 API 的封装。它不管理集群、不替你部署
 模型、不保存任何状态——这些 GPUStack 自己的 UI 和 API 做得很好，重复实现只会多出一个需要
 同步维护的东西。
+
+**预检工具是现在真正能用、值得你花时间的部分。** 配置库是一个可能达不到临界规模的实验——
+原因和"需要什么才能改变"都写在 [ROADMAP.md](ROADMAP.md) 里。
 
 当前对齐 GPUStack **v2.2.x**。所有与版本相关的事实（端口、驱动下限、平台支持）都在源码里
 标注了出处，方便上游变动时复核。

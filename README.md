@@ -1,7 +1,8 @@
 <h1 align="center">oh-my-gpustack</h1>
 
 <p align="center">
-  Preflight checks and deployment recipes for <a href="https://github.com/gpustack/gpustack">GPUStack</a> v2.
+  A preflight doctor for <a href="https://github.com/gpustack/gpustack">GPUStack</a> v2 — it finds the
+  environment problems GPUStack itself only fails on much later.
 </p>
 
 <p align="center">
@@ -16,8 +17,7 @@ container toolkit that was installed but never registered with the daemon, the
 Postgres already sitting on 5432, the worker that silently never joins because
 the host is running Docker Desktop.
 
-`oh-my-gpustack` is a doctor for that layer, plus a place to write down what
-actually worked on which hardware.
+`oh-my-gpustack` is a doctor for that layer.
 
 ```console
 $ omg doctor --role worker
@@ -89,10 +89,11 @@ Getting this wrong is the single most common way to waste an afternoon: a Mac
 or a Docker Desktop host can run the GPUStack *server* perfectly well, but
 cannot be a worker at all.
 
-## Recipes
+## Example configurations (experimental)
 
-A recipe is a deployment configuration that someone actually ran, written down
-so the next person does not have to rediscover it.
+A secondary, honestly incomplete part of the repo. `recipes/` holds deployment
+configurations in a small YAML format, and `render` prints them in the shape the
+GPUStack UI asks for, field by field, so you transcribe rather than translate.
 
 ```console
 $ omg recipe list
@@ -104,17 +105,22 @@ nvidia/qwen3-8b-single-rtx4090             vLLM       unverified  NVIDIA GeForce
 $ omg recipe render nvidia/qwen3-8b-single-rtx4090
 ```
 
-`render` prints the values in the shape the GPUStack UI asks for them, field by
-field, so you can transcribe rather than translate.
+**Read the `unverified` status literally.** Every configuration here is reasoned
+from model size, card memory and the backends' documented behaviour. None has
+been run. They are a starting point that saves you some arithmetic, not a
+measurement, and they may simply be wrong.
 
-**Every recipe shipped today is marked `unverified.`** They are reasoned from
-model size, card memory and the backends' documented behaviour — a sound
-starting point, not a measurement. The status flips to `verified` only when
-someone runs it and records real numbers. That distinction is the whole point
-of the field; please do not blur it.
+The intent was a corpus of configurations someone had actually run and recorded.
+That requires hardware the maintainer does not have, so a recipe only flips to
+`verified` if a contributor runs it and reports real numbers — CI refuses to let
+the status be claimed without them. Whether that corpus ever materialises is an
+open question; see [ROADMAP.md](ROADMAP.md), which is candid about the odds.
 
-See [docs/recipe-format.md](docs/recipe-format.md) for the schema, and
-[CONTRIBUTING.md](CONTRIBUTING.md) for how to submit results.
+If you have a GPU and 45 minutes, the
+[verification issues](https://github.com/zxcrf/oh-my-gpustack/issues?q=is%3Aissue+is%3Aopen+label%3Averification)
+say exactly what to run and what to paste back. Format details are in
+[docs/recipe-format.md](docs/recipe-format.md), submission in
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Commands
 
@@ -132,6 +138,10 @@ This is a companion to GPUStack, not a fork or a wrapper around its API. It
 does not manage clusters, deploy models for you, or keep state. GPUStack's own
 UI and API do those things well; duplicating them would only add a second thing
 to keep in sync.
+
+The preflight doctor is the part that works today and is worth your time. The
+configuration corpus is an experiment that may not reach critical mass —
+[ROADMAP.md](ROADMAP.md) says why, and what would have to change.
 
 Tracks GPUStack **v2.2.x**. Version-sensitive facts (ports, driver floors,
 supported platforms) are cited inline in the source so they can be rechecked
