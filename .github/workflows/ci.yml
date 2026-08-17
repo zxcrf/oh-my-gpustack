@@ -1,0 +1,54 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  shellcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install shellcheck
+        run: sudo apt-get update && sudo apt-get install -y shellcheck
+      - name: Lint
+        run: shellcheck -x omg lib/*.sh
+
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # doctor is read-only, so it is safe to run against the runner itself.
+      # It is expected to report blocking issues here (no GPU), hence `|| true`
+      # — what we are testing is that it runs to completion without erroring.
+      - name: doctor runs
+        run: ./omg doctor --role server || true
+
+      - name: ports renders
+        run: ./omg ports
+
+      - name: recipes parse
+        run: |
+          ./omg recipe list
+          for f in recipes/*/*.yaml; do
+            id="${f#recipes/}"; id="${id%.yaml}"
+            echo "--- $id"
+            ./omg recipe render "$id"
+          done
+
+      # A recipe claiming verification must carry the evidence for it.
+      - name: verified recipes have numbers
+        run: |
+          fail=0
+          for f in recipes/*/*.yaml; do
+            grep -q 'status: verified' "$f" || continue
+            for field in by date gpustack_version throughput_tok_s; do
+              if grep -qE "^\s+${field}: *(''|\"\")?\s*$" "$f"; then
+                echo "::error file=$f::marked verified but '$field' is empty"
+                fail=1
+              fi
+            done
+          done
+          exit $fail

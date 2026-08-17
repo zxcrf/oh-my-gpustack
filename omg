@@ -1,0 +1,229 @@
+#!/usr/bin/env bash
+# omg — oh-my-gpustack
+#
+# A preflight doctor and a deployment-recipe browser for GPUStack v2.
+# Everything it does is either read-only or printed for you to approve.
+
+set -uo pipefail
+
+OMG_VERSION='0.1.0'
+OMG_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# shellcheck source=lib/common.sh
+. "$OMG_ROOT/lib/common.sh"
+# shellcheck source=lib/detect.sh
+. "$OMG_ROOT/lib/detect.sh"
+# shellcheck source=lib/checks.sh
+. "$OMG_ROOT/lib/checks.sh"
+# shellcheck source=lib/recipe.sh
+. "$OMG_ROOT/lib/recipe.sh"
+
+OMG_ROLE=both
+
+usage() {
+  cat <<'EOF'
+oh-my-gpustack — preflight checks and deployment recipes for GPUStack v2
+
+usage: omg <command> [options]
+
+commands:
+  doctor              Run every preflight check against this host. Read-only.
+  install server      Print (or run) the docker command for a GPUStack server.
+  install worker      Print (or run) the docker command to join a worker.
+  ports               Show the ports GPUStack needs, by role.
+  recipe list         List available deployment recipes.
+  recipe show <id>    Print one recipe.
+  recipe render <id>  Render a recipe into the values you enter in the UI.
+  version             Print the version.
+
+options:
+  --role server|worker|both   Which role this host will play (default: both).
+                              Changes which checks are blocking.
+  --yes                       Actually execute install commands instead of
+                              only printing them.
+  -h, --help                  Show this help.
+
+examples:
+  omg doctor --role worker
+  omg install server
+  omg install worker --server-url http://10.0.0.5 --token abc123
+  omg recipe show nvidia/qwen3-8b-single-4090
+EOF
+}
+
+cmd_doctor() {
+  printf '%soh-my-gpustack doctor%s  %s(role: %s)%s\n' \
+    "$C_BOLD" "$C_RESET" "$C_DIM" "$OMG_ROLE" "$C_RESET"
+
+  detect_platform
+  detect_accelerator
+
+  check_os
+  check_docker
+  check_accelerator
+  check_time_sync
+  check_ports
+  check_disk
+  check_network
+
+  summary
+}
+
+cmd_ports() {
+  detect_platform
+  cat <<EOF
+${C_BOLD}GPUStack v2 port requirements${C_RESET}
+${C_DIM}source: https://docs.gpustack.ai/latest/installation/requirements/${C_RESET}
+
+${C_BOLD}server${C_RESET}
+  80            UI and API
+  443           UI and API over TLS
+  10161         server metrics
+  30080         server internal API
+  5432          embedded PostgreSQL
+
+${C_BOLD}worker${C_RESET}
+  10150         worker
+  10151         worker metrics
+  40000-40063   inference services
+  41000-41999   Ray services (distributed vLLM)
+
+${C_BOLD}embedded gateway${C_RESET} (both roles)
+  18443 15000 9876 15010 15012 8888 15051   loopback only
+  15021 15090 15020                          all interfaces
+EOF
+}
+
+# Builds the docker command for the server. Kept as a here-doc so what we
+# print is exactly what we would run.
+cmd_install_server() {
+  local port=80 run=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --port) port="$2"; shift 2 ;;
+      --yes)  run=1; shift ;;
+      *) die "unknown option for 'install server': $1" ;;
+    esac
+  done
+
+  OMG_ROLE=server
+  # A dry run still prints the command even when preflight fails — seeing what
+  # would run is exactly what you want while you are still fixing things.
+  if ! cmd_doctor && [ "$run" = 1 ]; then
+    die "preflight found blocking issues; refusing to start the server" 2
+  fi
+
+  local cmd
+  cmd="sudo docker run -d --name gpustack \\
+    --restart unless-stopped \\
+    -p ${port}:80 \\
+    --volume gpustack-data:/var/lib/gpustack \\
+    gpustack/gpustack"
+
+  printf '\n%s── server install command %s\n\n%s\n\n' "$C_BOLD$C_BLUE" "$C_RESET" "$cmd"
+
+  if [ "$run" = 1 ]; then
+    printf '%srunning…%s\n' "$C_DIM" "$C_RESET"
+    eval "$cmd" || die 'docker run failed'
+    printf '\nRetrieve the initial admin password once the container is up:\n'
+    printf '  sudo docker exec gpustack cat /var/lib/gpustack/initial_admin_password\n'
+  else
+    printf '%sDry run. Re-run with --yes to execute.%s\n' "$C_DIM" "$C_RESET"
+  fi
+}
+
+cmd_install_worker() {
+  local server_url='' token='' advertise='' run=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --server-url) server_url="$2"; shift 2 ;;
+      --token) token="$2"; shift 2 ;;
+      --advertise-address) advertise="$2"; shift 2 ;;
+      --yes) run=1; shift ;;
+      *) die "unknown option for 'install worker': $1" ;;
+    esac
+  done
+
+  [ -n "$server_url" ] || die "--server-url is required (find it on the Clusters page of the GPUStack UI)"
+  [ -n "$token" ] || die "--token is required (shown in the UI when you add a worker to a cluster)"
+
+  OMG_ROLE=worker
+  if ! cmd_doctor && [ "$run" = 1 ]; then
+    die "preflight found blocking issues; a worker will not come up until they are fixed" 2
+  fi
+
+  # The --runtime flag differs per vendor; use whatever we actually detected.
+  local runtime_flag=''
+  local rt
+  rt="$(accel_runtime_keyword "$OMG_ACCEL")"
+  [ -n "$rt" ] && runtime_flag="
+    --runtime $rt \\"
+
+  local advertise_flag=''
+  [ -n "$advertise" ] && advertise_flag=" \\
+    --advertise-address $advertise"
+
+  local cmd
+  cmd="sudo docker run -d --name gpustack-worker \\
+    --restart=unless-stopped \\
+    --privileged \\
+    --network=host \\
+    --volume /var/run/docker.sock:/var/run/docker.sock \\
+    --volume gpustack-data:/var/lib/gpustack \\${runtime_flag}
+    gpustack/gpustack \\
+    --server-url $server_url \\
+    --token $token${advertise_flag}"
+
+  printf '\n%s── worker join command %s\n\n%s\n\n' "$C_BOLD$C_BLUE" "$C_RESET" "$cmd"
+
+  if [ "$run" = 1 ]; then
+    printf '%srunning…%s\n' "$C_DIM" "$C_RESET"
+    eval "$cmd" || die 'docker run failed'
+    printf '\nThe worker should appear on the Workers page within a minute.\n'
+  else
+    printf '%sDry run. Re-run with --yes to execute.%s\n' "$C_DIM" "$C_RESET"
+  fi
+}
+
+main() {
+  # Pull out --role wherever it appears; the rest is positional.
+  local -a rest=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --role)
+        case "${2:-}" in
+          server|worker|both) OMG_ROLE="$2" ;;
+          *) die "--role must be server, worker, or both" ;;
+        esac
+        shift 2 ;;
+      -h|--help) usage; return 0 ;;
+      *) rest+=("$1"); shift ;;
+    esac
+  done
+  set -- "${rest[@]:-}"
+
+  case "${1:-}" in
+    doctor)  cmd_doctor ;;
+    ports)   cmd_ports ;;
+    install)
+      shift
+      case "${1:-}" in
+        server) shift; cmd_install_server "$@" ;;
+        worker) shift; cmd_install_worker "$@" ;;
+        *) die "usage: omg install <server|worker>" ;;
+      esac ;;
+    recipe)
+      shift
+      case "${1:-}" in
+        list)   shift; recipe_list "$@" ;;
+        show)   shift; recipe_show "${1:-}" ;;
+        render) shift; recipe_render "${1:-}" ;;
+        *) die "usage: omg recipe <list|show|render>" ;;
+      esac ;;
+    version|--version) printf 'oh-my-gpustack %s\n' "$OMG_VERSION" ;;
+    ''|help) usage ;;
+    *) die "unknown command: $1  (try 'omg help')" ;;
+  esac
+}
+
+main "$@"

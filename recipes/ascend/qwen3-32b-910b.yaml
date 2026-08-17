@@ -1,0 +1,48 @@
+# Qwen3-32B on Ascend 910B.
+#
+# Included because Ascend is a first-class GPUStack target and almost nothing
+# is written down about it outside vendor documentation. This recipe is the
+# least verified of the three: treat every value as a question, not an answer.
+#
+# Two things differ structurally from the NVIDIA recipes:
+#   - MindIE is Huawei's own serving stack and is generally the better-tuned
+#     path on Ascend; vLLM also works and is the portable choice.
+#   - Models are usually pulled from ModelScope rather than Hugging Face on
+#     mainland-China networks.
+
+id: ascend/qwen3-32b-910b
+model: Qwen/Qwen3-32B
+source: modelscope
+backend: MindIE
+backend_version: ''
+replicas: 1
+
+gpustack_version: '>=2.2.0'
+
+hardware:
+  accelerator: ascend
+  gpu: Ascend 910B
+  gpu_count: 4
+  vram_gb: 256
+  driver_min: ''
+
+scheduling:
+  mode: auto
+  placement: binpack
+  worker_selector: accelerator=ascend
+
+backend_parameters:
+  - --max-model-len=32768
+
+verified:
+  status: unverified
+  by: ''
+  date: ''
+  gpustack_version: ''
+  throughput_tok_s: ''
+  ttft_ms: ''
+  notes: >-
+    Placeholder shape only. The 910B comes in several SKUs (910B1 through
+    910B4) with different memory per die, so gpu_count and vram_gb almost
+    certainly need adjusting for your hardware. Confirm the driver and Ascend
+    Docker Runtime versions against Huawei's matrix before filing results.

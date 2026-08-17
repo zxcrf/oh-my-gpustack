@@ -1,0 +1,48 @@
+# Qwen3-8B on one RTX 4090.
+#
+# The 24 GiB card is the binding constraint. Qwen3-8B in BF16 is roughly
+# 16 GiB of weights, which leaves ~6 GiB for the KV cache once vLLM's own
+# overhead is accounted for — hence the conservative context length. If you
+# need the full 32K context on this card, quantise instead of raising
+# max-model-len.
+
+id: nvidia/qwen3-8b-single-rtx4090
+model: Qwen/Qwen3-8B
+source: huggingface
+backend: vLLM
+backend_version: ''
+replicas: 1
+
+gpustack_version: '>=2.2.0'
+
+hardware:
+  accelerator: nvidia
+  gpu: NVIDIA GeForce RTX 4090
+  gpu_count: 1
+  vram_gb: 24
+  driver_min: '570.26'
+
+scheduling:
+  mode: auto
+  placement: binpack
+  worker_selector: ''
+
+backend_parameters:
+  # 8K keeps the KV cache inside what is left after BF16 weights.
+  - --max-model-len=8192
+  # 0.90 rather than the 0.95 you often see: consumer cards frequently drive
+  # a display, and the last few hundred MiB are where OOM crashes come from.
+  - --gpu-memory-utilization=0.90
+  # Cheap win for chat workloads with a shared system prompt.
+  - --enable-prefix-caching
+
+verified:
+  status: unverified
+  by: ''
+  date: ''
+  gpustack_version: ''
+  throughput_tok_s: ''
+  ttft_ms: ''
+  notes: >-
+    Derived from vLLM's documented memory behaviour and the card's 24 GiB
+    limit, not from a measured run. Numbers wanted.

@@ -1,0 +1,39 @@
+# Recipe template. Copy this file, fill it in, delete the comments you don't
+# need. Full field reference: docs/recipe-format.md
+#
+# The one rule that matters: do not set verified.status to `verified` unless
+# you personally ran this configuration and read the numbers off a real
+# benchmark. An unverified recipe is useful. A recipe that lies is not.
+
+id: vendor/model-shape           # must match the path under recipes/
+model: Org/Model-Name            # exactly as it appears in the model source
+source: huggingface              # huggingface | modelscope | local
+backend: vLLM                    # vLLM | SGLang | MindIE | VoxBox
+backend_version: ''              # pin only if a specific version is required
+replicas: 1
+
+gpustack_version: '>=2.2.0'      # versions this recipe was written against
+
+hardware:
+  accelerator: nvidia            # nvidia | amd | ascend | hygon | metax | mthreads | iluvatar | cambricon | thead
+  gpu: NVIDIA GeForce RTX 4090
+  gpu_count: 1
+  vram_gb: 24
+  driver_min: '570.26'
+
+scheduling:
+  mode: auto                     # auto | manual
+  placement: binpack             # binpack | spread
+  worker_selector: ''            # e.g. gpu-tier=consumer
+
+backend_parameters:
+  - --max-model-len=8192
+
+verified:
+  status: unverified             # unverified | verified
+  by: ''                         # GitHub handle
+  date: ''                       # YYYY-MM-DD
+  gpustack_version: ''           # the exact version you tested on
+  throughput_tok_s: ''           # output tokens/sec, and at what concurrency
+  ttft_ms: ''                    # time to first token
+  notes: ''

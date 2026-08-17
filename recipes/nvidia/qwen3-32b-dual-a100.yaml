@@ -1,0 +1,48 @@
+# Qwen3-32B across two A100 80GB.
+#
+# Tensor parallelism is set to the GPU count rather than left to autodetect so
+# the recipe stays deterministic when the scheduler has more cards available
+# than this recipe was written for. 160 GiB total against ~64 GiB of BF16
+# weights leaves a large KV cache, so the long context is affordable here in a
+# way it is not on a single consumer card.
+
+id: nvidia/qwen3-32b-dual-a100
+model: Qwen/Qwen3-32B
+source: huggingface
+backend: vLLM
+backend_version: ''
+replicas: 1
+
+gpustack_version: '>=2.2.0'
+
+hardware:
+  accelerator: nvidia
+  gpu: NVIDIA A100 80GB
+  gpu_count: 2
+  vram_gb: 160
+  driver_min: '570.26'
+
+scheduling:
+  # Both cards must land on one worker: tensor parallelism over the network is
+  # a different (Ray) deployment shape, not this one.
+  mode: auto
+  placement: binpack
+  worker_selector: ''
+
+backend_parameters:
+  - --tensor-parallel-size=2
+  - --max-model-len=32768
+  - --gpu-memory-utilization=0.92
+  - --enable-prefix-caching
+
+verified:
+  status: unverified
+  by: ''
+  date: ''
+  gpustack_version: ''
+  throughput_tok_s: ''
+  ttft_ms: ''
+  notes: >-
+    Shape and parallelism follow vLLM's documented requirements for this model
+    size; the specific utilisation and context values have not been measured.
+    If you run this, record throughput at a stated concurrency level.

@@ -1,0 +1,10 @@
+# Local agent/tooling state, not part of the project
+.omc/
+.remember/
+.ai/
+
+# Editor and OS noise
+.DS_Store
+*.swp
+.idea/
+.vscode/
